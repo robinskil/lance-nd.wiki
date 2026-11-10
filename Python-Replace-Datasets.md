@@ -2,25 +2,27 @@ A table has no update in place. To change datasets, delete the old
 datasets and add the new datasets.
 
 <details>
-<summary>Example data for this page</summary>
+<summary>Example files and table for this page</summary>
 
-The examples use six CTD profiles from two cruises, see
-[Getting started](Python-Getting-Started#the-example-data). Run this
-block first to make the table `profiles.lance`.
+The examples use small NetCDF files of CTD profiles, see
+[Getting started](Python-Getting-Started#the-example-files). Run this
+block first. It writes the files and makes the table `profiles.lance`
+from the six files in `profiles/`.
 
 ```python
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-import lance_nd
 
-
-def profile(station, cruise, lat, lon, levels, time):
+def write_profile(path, station, cruise, lat, lon, levels, time, temp_type="float64", extra=None):
+    """Write one CTD profile as a NetCDF file."""
     depth = np.arange(levels, dtype="float64") * 10.0
-    return xr.Dataset(
+    ds = xr.Dataset(
         {
-            "TEMP": ("depth", 15.0 - depth / 100.0, {"units": "degree_Celsius"}),
+            "TEMP": ("depth", (15.0 - depth / 100.0).astype(temp_type), {"units": "degree_Celsius"}),
             "PSAL": ("depth", 35.0 + depth / 1000.0, {"units": "psu"}),
             "LATITUDE": ((), lat),
             "LONGITUDE": ((), lon),
@@ -29,17 +31,34 @@ def profile(station, cruise, lat, lon, levels, time):
         coords={"depth": ("depth", depth, {"units": "m"})},
         attrs={"station": station, "cruise": cruise},
     )
+    if extra:
+        ds["DOXY"] = ("depth", np.full(levels, 250.0), {"units": "umol/kg"})
+    Path(path).parent.mkdir(exist_ok=True)
+    ds.to_netcdf(path)
 
 
-def profiles():
-    return [
-        profile("A1", "cruise-1", 52.5, 4.0, 50, "2026-06-01"),
-        profile("A2", "cruise-1", 53.0, 4.5, 80, "2026-06-02"),
-        profile("A3", "cruise-1", 60.0, 2.0, 120, "2026-06-03"),
-        profile("B1", "cruise-2", 54.0, 3.0, 60, "2026-07-01"),
-        profile("B2", "cruise-2", 55.5, 3.5, 70, "2026-07-02"),
-        profile("B3", "cruise-2", 57.0, 5.0, 90, "2026-07-03"),
-    ]
+# Six profiles of two cruises.
+write_profile("profiles/A1.nc", "A1", "cruise-1", 52.5, 4.0, 50, "2026-06-01")
+write_profile("profiles/A2.nc", "A2", "cruise-1", 53.0, 4.5, 80, "2026-06-02")
+write_profile("profiles/A3.nc", "A3", "cruise-1", 60.0, 2.0, 120, "2026-06-03")
+write_profile("profiles/B1.nc", "B1", "cruise-2", 54.0, 3.0, 60, "2026-07-01")
+write_profile("profiles/B2.nc", "B2", "cruise-2", 55.5, 3.5, 70, "2026-07-02")
+write_profile("profiles/B3.nc", "B3", "cruise-2", 57.0, 5.0, 90, "2026-07-03")
+# Three new profiles of a third cruise.
+write_profile("new/C1.nc", "C1", "cruise-3", 58.0, 6.0, 40, "2026-08-01")
+write_profile("new/C2.nc", "C2", "cruise-3", 58.5, 6.5, 45, "2026-08-02")
+write_profile("new/C3.nc", "C3", "cruise-3", 59.0, 7.0, 50, "2026-08-03")
+# Corrected profiles, with other depth levels.
+write_profile("corrected/A1.nc", "A1", "cruise-1", 52.5, 4.0, 55, "2026-06-01")
+write_profile("corrected/A2.nc", "A2", "cruise-1", 53.0, 4.5, 90, "2026-06-02")
+write_profile("corrected/B1.nc", "B1", "cruise-2", 54.0, 3.0, 65, "2026-07-01")
+write_profile("corrected/B2.nc", "B2", "cruise-2", 55.5, 3.5, 75, "2026-07-02")
+# Files that differ from the others.
+write_profile("other/int_temp.nc", "D1", "cruise-4", 50.0, 1.0, 10, "2026-09-01", temp_type="int32")
+write_profile("other/with_doxy.nc", "E1", "cruise-5", 51.0, 2.0, 20, "2026-10-01", extra=True)
+write_profile("other/float32_temp.nc", "F1", "cruise-6", 52.0, 2.0, 10, "2026-11-01", temp_type="float32")
+
+import lance_nd
 
 
 def stations(table):
@@ -48,7 +67,9 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    writer.write(profiles())
+    for path in sorted(Path("profiles").glob("*.nc")):
+        with xr.open_dataset(path) as ds:
+            writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 
@@ -56,12 +77,14 @@ table = lance_nd.open("profiles.lance")
 
 ## Replace one dataset
 
-Here station `A2` gets a corrected profile with 90 depth levels.
+Here station `A2` gets a corrected file, `corrected/A2.nc`, with 90 depth
+levels.
 
 ```python
 table.delete("__global_attrs__.station = 'A2'")
 with lance_nd.append("profiles.lance") as writer:
-    writer.write(profile("A2", "cruise-1", 53.0, 4.5, 90, "2026-06-02"))
+    with xr.open_dataset("corrected/A2.nc") as ds:
+        writer.write(ds)
 
 table = lance_nd.open("profiles.lance")
 print(table.version, table.count_rows())
@@ -81,18 +104,18 @@ print(stations(table))
 ## Replace many datasets
 
 Delete all old datasets with one filter, then add all new datasets with
-one writer. This is two commits for any number of datasets.
+one writer. This is two commits for any number of datasets. Here the
+stations come from the names of the corrected files.
 
 ```python
-corrected = [
-    profile("B1", "cruise-2", 54.0, 3.0, 65, "2026-07-01"),
-    profile("B2", "cruise-2", 55.5, 3.5, 75, "2026-07-02"),
-]
-names = ", ".join(f"'{ds.attrs['station']}'" for ds in corrected)
+files = [Path("corrected/B1.nc"), Path("corrected/B2.nc")]
+names = ", ".join(f"'{path.stem}'" for path in files)
 
 table.delete(f"__global_attrs__.station IN ({names})")
 with lance_nd.append("profiles.lance") as writer:
-    writer.write(corrected)
+    for path in files:
+        with xr.open_dataset(path) as ds:
+            writer.write(ds)
 
 table = lance_nd.open("profiles.lance")
 print(table.version, table.count_rows())
@@ -121,7 +144,8 @@ before = table.version
 table.delete("__global_attrs__.station = 'A1'")
 try:
     with lance_nd.append("profiles.lance") as writer:
-        writer.write(profile("A1", "cruise-1", 52.5, 4.0, 55, "2026-06-01"))
+        with xr.open_dataset("corrected/A1.nc") as ds:
+            writer.write(ds)
 except lance_nd.LanceNdError:
     table.restore(before)
     raise
