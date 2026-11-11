@@ -68,9 +68,18 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 

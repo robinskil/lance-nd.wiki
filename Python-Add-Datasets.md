@@ -67,9 +67,18 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 
@@ -77,14 +86,17 @@ table = lance_nd.open("profiles.lance")
 
 ## Add files
 
-Open each new file and write its dataset. Here the three files in `new/`
-are added to the table.
+Open a new file and write its dataset, then open the next file. Here the
+three files in `new/` are added to the table.
 
 ```python
 with lance_nd.append("profiles.lance") as writer:
-    for path in sorted(Path("new").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("new/C1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("new/C2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("new/C3.nc") as ds:
+        writer.write(ds)
 
 table = lance_nd.open("profiles.lance")
 print(table.version, table.count_rows())
@@ -136,12 +148,13 @@ The file `other/int_temp.nc` stores `TEMP` as int32, but the table stores
 
 ```python
 with lance_nd.append("profiles.lance") as writer:
-    for path in [Path("profiles/A1.nc"), Path("other/int_temp.nc")]:
-        with xr.open_dataset(path) as ds:
-            try:
-                writer.write(ds)
-            except lance_nd.LanceNdError as error:
-                print(path.name, "skipped:", type(error).__name__)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("other/int_temp.nc") as ds:
+        try:
+            writer.write(ds)
+        except lance_nd.LanceNdError as error:
+            print("int_temp.nc skipped:", type(error).__name__)
 
 print(lance_nd.open("profiles.lance").count_rows())
 ```

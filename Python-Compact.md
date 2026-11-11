@@ -67,9 +67,18 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 
@@ -84,10 +93,15 @@ table = lance_nd.open("profiles.lance")
 Here three appends of one file each and a delete leave four fragments:
 
 ```python
-for path in sorted(Path("new").glob("*.nc")):
-    with lance_nd.append("profiles.lance") as writer:
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+with lance_nd.append("profiles.lance") as writer:
+    with xr.open_dataset("new/C1.nc") as ds:
+        writer.write(ds)
+with lance_nd.append("profiles.lance") as writer:
+    with xr.open_dataset("new/C2.nc") as ds:
+        writer.write(ds)
+with lance_nd.append("profiles.lance") as writer:
+    with xr.open_dataset("new/C3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 table.delete("__global_attrs__.cruise = 'cruise-1'")
 print(table.num_fragments, table.count_rows(), table.version)

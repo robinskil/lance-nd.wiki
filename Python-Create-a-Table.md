@@ -67,9 +67,18 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 
@@ -77,22 +86,24 @@ table = lance_nd.open("profiles.lance")
 
 ## Create a table
 
-Open each NetCDF file and write its dataset. Each file becomes one row.
+Open a NetCDF file and write its dataset, then open the next file. Each
+file becomes one row.
 
 ```python
-files = sorted(Path("profiles").glob("*.nc"))
-
 with lance_nd.create("new.lance") as writer:
-    for path in files:
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
 
 table = writer.table
 print(table.version, table.count_rows())
 ```
 
 ```text
-1 6
+1 3
 ```
 
 - The writer commits all datasets at the end of the `with` block, in one
@@ -109,9 +120,10 @@ Call `finish()` to commit, or `abort()` to drop the datasets.
 
 ```python
 writer = lance_nd.create("manual.lance")
-for path in files[:2]:
-    with xr.open_dataset(path) as ds:
-        writer.write(ds)
+with xr.open_dataset("profiles/A1.nc") as ds:
+    writer.write(ds)
+with xr.open_dataset("profiles/A2.nc") as ds:
+    writer.write(ds)
 table = writer.finish()
 print(table.count_rows())
 ```
@@ -130,9 +142,12 @@ dataset. A scan with `prune` uses them to skip datasets, see
 
 ```python
 with lance_nd.create("stats.lance", stats=True) as writer:
-    for path in files:
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
 print(writer.table.has_stats)
 ```
 
@@ -154,14 +169,17 @@ with lance_nd.create(
     column_defaults={"compression": "zstd", "compression_level": 3},
     column_options={"TEMP": {"byte_stream_split": "on"}},
 ) as writer:
-    for path in files:
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
 print(writer.table.count_rows())
 ```
 
 ```text
-6
+3
 ```
 
 | Key | Values |

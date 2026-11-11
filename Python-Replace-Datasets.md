@@ -67,9 +67,18 @@ def stations(table):
 
 
 with lance_nd.create("profiles.lance", mode="overwrite", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 table = lance_nd.open("profiles.lance")
 ```
 
@@ -104,18 +113,16 @@ print(stations(table))
 ## Replace many datasets
 
 Delete all old datasets with one filter, then add all new datasets with
-one writer. This is two commits for any number of datasets. Here the
-stations come from the names of the corrected files.
+one writer. This is two commits for any number of datasets. Here
+stations `B1` and `B2` get corrected files.
 
 ```python
-files = [Path("corrected/B1.nc"), Path("corrected/B2.nc")]
-names = ", ".join(f"'{path.stem}'" for path in files)
-
-table.delete(f"__global_attrs__.station IN ({names})")
+table.delete("__global_attrs__.station IN ('B1', 'B2')")
 with lance_nd.append("profiles.lance") as writer:
-    for path in files:
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("corrected/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("corrected/B2.nc") as ds:
+        writer.write(ds)
 
 table = lance_nd.open("profiles.lance")
 print(table.version, table.count_rows())

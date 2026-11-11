@@ -9,16 +9,15 @@ pip install lance_nd
 
 <!-- no-run -->
 ```python
-from pathlib import Path
-
 import xarray as xr
 import lance_nd
 
 # Write each NetCDF file as one row.
 with lance_nd.create("profiles.lance", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
 
 # Read the datasets with a temperature above 20.
 table = lance_nd.open("profiles.lance")

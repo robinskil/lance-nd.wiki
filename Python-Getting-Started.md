@@ -137,18 +137,26 @@ Attributes:
 
 ## Make a table
 
-`lance_nd.create()` gives a writer. Open each file and write its dataset.
+`lance_nd.create()` gives a writer. Open a file and write its dataset,
+then open the next file.
 The writer commits all datasets at the end of the `with` block.
 
 ```python
-from pathlib import Path
-
 import lance_nd
 
 with lance_nd.create("profiles.lance", stats=True) as writer:
-    for path in sorted(Path("profiles").glob("*.nc")):
-        with xr.open_dataset(path) as ds:
-            writer.write(ds)
+    with xr.open_dataset("profiles/A1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/A3.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B1.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B2.nc") as ds:
+        writer.write(ds)
+    with xr.open_dataset("profiles/B3.nc") as ds:
+        writer.write(ds)
 
 table = writer.table
 print(table.count_rows(), table.version)
