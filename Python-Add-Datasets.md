@@ -225,6 +225,9 @@ float64
 - `"safe"` casts only when no value can change.
 - `"promote"` widens the variable in the table, as numpy type promotion.
   The writer first commits the datasets that it wrote before.
+- `defer_promotion=True` with `"promote"` makes the datasets and the
+  widening visible in one version at `finish()`. Use it only when no other
+  writer writes to the table, see [Casting](Python-API-Reference#casting).
 - `Table.widen("TEMP", pa.float64())` widens a variable of a table without
   a write.
 

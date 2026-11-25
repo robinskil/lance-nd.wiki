@@ -5,8 +5,8 @@ shows each task with examples.
 
 | Function | Returns | Purpose |
 |---|---|---|
-| `create(uri, mode="create", column_defaults=None, column_options=None, stats=False, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None)` | `Writer` | A writer for a new table. `mode="overwrite"` replaces a table at `finish()`. |
-| `append(uri, column_options=None, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None)` | `Writer` | A writer for a table that exists. |
+| `create(uri, mode="create", column_defaults=None, column_options=None, stats=False, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, defer_promotion=False)` | `Writer` | A writer for a new table. `mode="overwrite"` replaces a table at `finish()`. |
+| `append(uri, column_options=None, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, defer_promotion=False)` | `Writer` | A writer for a table that exists. |
 | `open(uri, storage_options=None)` | `Table` | The table at its latest version. |
 
 | Argument | Default | Meaning |
@@ -19,6 +19,7 @@ shows each task with examples.
 | `write_parallelism` | 4 | The number of fragments that are written at the same time. |
 | `casting` | `"no"` | What happens when a variable has another type than the table. See [Casting](#casting). |
 | `storage_options` | `None` | The Lance options of an object store. See [Object stores](#object-stores). |
+| `defer_promotion` | `False` | Make the widenings of `"promote"` visible only at `finish()`. Only one writer may write to the table. See [Casting](#casting). |
 
 ## `Writer`
 
@@ -148,6 +149,16 @@ argument:
   table type, the writer widens the variable in the table to the smallest
   type that holds both. A writer first commits the datasets that it wrote
   before such a widening.
+
+`defer_promotion=True` keeps these commits and the widening out of sight
+until `finish()`. `finish()` then makes all datasets and the new type
+visible in one version, and `abort()` leaves the table unchanged. The flag
+applies only to a table that exists when the writer starts.
+
+Only one writer may write to the table while the flag is on. The writer
+gives a `UserWarning` about this. When another writer commits first,
+`finish()` raises `CommitConflictError` and commits nothing. A commit
+between that check and the final commit is lost.
 
 With `"no"`, `"safe"` and `"same_kind"`, the table type always wins, so the
 first dataset with a variable sets its type.

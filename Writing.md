@@ -128,6 +128,27 @@ rows. Write the rows again. A widen that a concurrent write preempts starts
 again, up to 10 times. Under `Promote`, the writers call `widen`
 themselves. An `NdWriter` then first commits the rows that it wrote before.
 
+## Deferred promotion
+
+`WriteOptions::defer_promotion` keeps the commits of a promotion out of
+sight until `finish`. The writer commits the rows and the widen as
+detached Lance versions, which readers do not see. `finish` then makes the
+last detached version the table version in one Restore commit. So readers
+see all rows and the new type in the same version, and an abort leaves the
+table unchanged.
+
+- The flag applies to an append and to an overwrite of a table that
+  exists. A writer for a new table widens as without the flag.
+- Without a promotion, the flag changes nothing.
+- At the first promotion, the writer logs a warning with `tracing`.
+- After an abort, the detached versions and their files stay until a Lance
+  cleanup removes them.
+
+Only one writer may write to the table while the flag is on. `finish`
+fails with `Error::CommitConflict` and commits nothing when another commit
+changed the table after the writer started. A Restore does not merge with
+other commits, so a commit between that check and the Restore is lost.
+
 ## Column encoding
 
 Each column can have its own Lance encoding: compression, compression level,

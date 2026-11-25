@@ -171,6 +171,8 @@ print([version for version, _ in table.versions()])
 | Operation | New versions | Files |
 |---|---|---|
 | `create()` or `append()`, then `finish()` | 1 | Adds fragments. |
+| `"promote"` that widens a variable | 1 more for each widening, and 1 more for the datasets before it | Adds fragments and files for the variable. |
+| `"promote"` with `defer_promotion=True`, then `finish()` | 1 | Adds fragments and files for the variable. |
 | `finish()` without datasets on an append | 0 | None. |
 | `delete()` | 1, also when nothing matches | Adds deletion files. |
 | `compact()` | 2, or 0 without work | Adds fragments. The old files stay. |
