@@ -219,20 +219,31 @@ TableExistsError
   see [Versions](Python-Versions).
 - Readers see the old table until the commit.
 
-## Fragment size
+## Fragment size and memory
 
-A writer collects datasets in memory, then writes them as one fragment of
-about 128 MiB on disk. Up to 4 fragments are written at the same time.
+A writer holds datasets in memory and writes them to open fragments. A
+fragment closes when its datasets reach 128 MiB in memory. The writer
+keeps its memory below 512 MiB. Up to 4 closed fragments complete at the
+same time.
 
 <!-- no-run -->
 ```python
-lance_nd.create("big.lance", target_fragment_bytes=512 << 20, write_parallelism=8)
+lance_nd.create(
+    "big.lance",
+    target_fragment_bytes=512 << 20,
+    memory_limit=2 << 30,
+    write_parallelism=8,
+)
 ```
 
 - A larger `target_fragment_bytes` gives fewer, larger files. A scan opens
-  fewer files, but the writer uses more memory.
-- The writer estimates the size on disk, so the sizes are not exact.
-  [Compact](Python-Compact) gives exact sizes later.
+  fewer files.
+- A lower `memory_limit` makes the writer write more often. Lance keeps
+  each fragment open, so the compression stays about the same.
+- Datasets with different variables go to different fragments, see
+  [Fragments](Python-API-Reference#fragments). So the table does not keep
+  the order of the datasets. `max_open_groups=1` keeps the order.
+- [Compact](Python-Compact) merges small fragments later.
 
 ## Other options
 

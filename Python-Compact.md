@@ -128,7 +128,7 @@ print(stations(table))
 
 - `compact()` returns `fragments_removed`, `fragments_added`,
   `files_removed` and `files_added`.
-- The datasets and their order stay the same.
+- The datasets stay the same, but not their order.
 - A compaction makes two commits: the first gets the ids of the new
   fragments, the second replaces the fragments. Here the version goes
   from 5 to 7.
@@ -136,15 +136,23 @@ print(stations(table))
 
 ## What gets rewritten
 
-The target size is 128 MiB on disk. `compact()` rewrites:
+The target size is 128 MiB on disk. The plan reads only the list of
+fragments, no data. `compact()` rewrites:
 
-- neighbor fragments that are smaller than half of the target, merged into
-  fragments of about the target size,
+- small fragments, merged into fragments of about the target size. A
+  fragment is small when its datasets that are not deleted are below
+  `small_fragment_bytes` (64 MiB) on disk. Small fragments merge from
+  anywhere in the table, but only by these rules:
+  1. The small fragments with the same variables are one group.
+  2. A group joins a group that holds each of its variables.
+  3. Two groups that share a variable merge when they have at most
+     `max_group_variables` (64) variables together.
 - fragments that are larger than twice the target, split into fragments
   of about the target size,
 - fragments with 10% or more deleted rows, without the deleted rows.
 
-A single small fragment with no neighbor to merge stays.
+A small fragment without a fragment to merge with stays. Each new fragment
+has one data file.
 
 ## Options
 
@@ -159,6 +167,11 @@ print(stats["fragments_removed"])
 
 - `target_fragment_bytes` is the target size on disk. 512 MiB to 2 GiB
   suits a large table: a scan then opens fewer files.
+- `small_fragment_bytes` is the size below which a fragment merges.
+- `max_group_variables` limits the variables of a merged fragment.
+- `memory_limit` (4 GiB) is the memory of all rewrites together. Each
+  rewrite streams its rows, so more memory gives more rewrites at the same
+  time.
 - `deleted_fraction` is the fraction of deleted rows that makes a fragment
   get a rewrite. `1.0` rewrites only fragments where all rows are
   deleted.

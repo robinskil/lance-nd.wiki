@@ -5,8 +5,8 @@ shows each task with examples.
 
 | Function | Returns | Purpose |
 |---|---|---|
-| `create(uri, mode="create", column_defaults=None, column_options=None, stats=False, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, defer_promotion=False)` | `Writer` | A writer for a new table. `mode="overwrite"` replaces a table at `finish()`. |
-| `append(uri, column_options=None, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, defer_promotion=False)` | `Writer` | A writer for a table that exists. |
+| `create(uri, mode="create", column_defaults=None, column_options=None, stats=False, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, exclusive=False, max_group_variables=None, max_open_groups=None, memory_limit=None)` | `Writer` | A writer for a new table. `mode="overwrite"` replaces a table at `finish()`. |
+| `append(uri, column_options=None, target_fragment_bytes=None, write_parallelism=None, casting="no", storage_options=None, exclusive=False, max_group_variables=None, max_open_groups=None, memory_limit=None)` | `Writer` | A writer for a table that exists. |
 | `open(uri, storage_options=None)` | `Table` | The table at its latest version. |
 
 | Argument | Default | Meaning |
@@ -15,11 +15,14 @@ shows each task with examples.
 | `column_defaults` | `None` | The [encoding options](#encoding-options) of all columns. |
 | `column_options` | `None` | A dict from variable name to [encoding options](#encoding-options). |
 | `stats` | `False` | Store the minimum and the maximum of each variable for each dataset. See [Stats](#stats). |
-| `target_fragment_bytes` | 128 MiB | The size of a fragment on disk. See [Fragments](#fragments). |
+| `target_fragment_bytes` | 128 MiB | The size in memory of the datasets of a fragment. The fragment then closes. See [Fragments](#fragments). |
 | `write_parallelism` | 4 | The number of fragments that are written at the same time. |
 | `casting` | `"no"` | What happens when a variable has another type than the table. See [Casting](#casting). |
 | `storage_options` | `None` | The Lance options of an object store. See [Object stores](#object-stores). |
-| `defer_promotion` | `False` | Make the widenings of `"promote"` visible only at `finish()`. Only one writer may write to the table. See [Casting](#casting). |
+| `exclusive` | `False` | No other writer changes the table until `finish()`. The write is then one version, also with new variables and widenings. See [Exclusive writers](#exclusive-writers). |
+| `max_group_variables` | 64 | The most variables of one fragment that gets new variables. See [Fragments](#fragments). |
+| `max_open_groups` | 16 | The most fragments that are open at the same time. `1` keeps the order of the datasets. |
+| `memory_limit` | 512 MiB | The memory of the writer: the datasets that it holds and the write buffers of its open fragments. See [Fragments](#fragments). |
 
 ## `Writer`
 
@@ -59,7 +62,7 @@ Rules:
 | `variables()` | The names of all variables. |
 | `scan(project=None, filter=None, prune=None, limit=None, batch_size=None, batch_size_bytes=None)` | A `Scanner` of the datasets. See [Scan](#scan). |
 | `delete(predicate)` | Delete the datasets that match the Lance SQL filter `predicate`, in one commit. Returns the number of deleted datasets. |
-| `compact(target_fragment_bytes=None, deleted_fraction=None)` | Merge small fragments, split large fragments and remove deleted rows. Returns `fragments_removed`, `fragments_added`, `files_removed` and `files_added`. |
+| `compact(target_fragment_bytes=None, deleted_fraction=None, memory_limit=None, max_group_variables=None, small_fragment_bytes=None)` | Merge small fragments, split large fragments and remove deleted rows. See [Compact](Python-Compact). Returns `fragments_removed`, `fragments_added`, `files_removed` and `files_added`. |
 | `cleanup_old_versions(older_than=timedelta(days=14))` | Remove the files of older versions. Returns `old_versions` and `bytes_removed`. |
 | `versions()` | `(version, timestamp)` for each version that has its files, oldest first. |
 | `checkout(version)` | The table at `version`, to read. |
@@ -150,15 +153,8 @@ argument:
   type that holds both. A writer first commits the datasets that it wrote
   before such a widening.
 
-`defer_promotion=True` keeps these commits and the widening out of sight
-until `finish()`. `finish()` then makes all datasets and the new type
-visible in one version, and `abort()` leaves the table unchanged. The flag
-applies only to a table that exists when the writer starts.
-
-Only one writer may write to the table while the flag is on. The writer
-gives a `UserWarning` about this. When another writer commits first,
-`finish()` raises `CommitConflictError` and commits nothing. A commit
-between that check and the final commit is lost.
+With `exclusive=True`, these commits and the widening stay out of sight
+until `finish()`, see [Exclusive writers](#exclusive-writers).
 
 With `"no"`, `"safe"` and `"same_kind"`, the table type always wins, so the
 first dataset with a variable sets its type.
@@ -184,11 +180,47 @@ dask chunk:
 
 ## Fragments
 
-A writer buffers datasets and writes them as Lance fragments of about
-`target_fragment_bytes` (128 MiB) on disk, with `write_parallelism` (4)
-fragment writes at the same time. The writer estimates the size on disk
-from the fragments that it wrote, so the sizes are not exact.
-`Table.compact()` gives exact sizes.
+A writer puts each dataset in a group. A group is one open fragment:
+
+1. A dataset joins the narrowest group that holds each of its variables.
+2. Else it joins the group that it shares the most variables with, when
+   the two have at most `max_group_variables` (64) variables together.
+3. Else it starts a new group.
+
+The global attributes and the stats do not count as variables. The writer
+keeps up to `max_open_groups` (16) groups. Above it, it closes the group
+that got its last dataset the longest time ago. So the table does not keep
+the order of the datasets. Use `max_open_groups=1` to keep the order.
+
+A group holds its datasets in memory, and writes them to its open fragment:
+
+- when its datasets reach `target_fragment_bytes` (128 MiB) in memory. The
+  fragment then closes, and the next datasets of the group go to a new
+  fragment. The fragment is smaller on disk, as Lance compresses it.
+- when the memory of the writer passes `memory_limit` (512 MiB). The writer
+  first writes the group with the most held datasets. When nothing is held,
+  it closes the fragment that got its last dataset the longest time ago.
+- at `finish()`.
+
+A fragment that gets new variables or new attribute keys gets one new data
+file for the new columns, with missing values for its earlier datasets. A
+fragment has at most 8 data files. `Table.compact()` writes each fragment
+again as one data file. Up to `write_parallelism` (4) closed fragments
+complete at the same time.
+
+## Exclusive writers
+
+By default, several writers can append to a table at the same time. A
+writer then adds new variables to the table when it writes them, so
+readers can see new empty variables before `finish()`, and each such write
+is a version.
+
+`exclusive=True` tells that no other writer changes the table until
+`finish()`. The writer then commits nothing before `finish()`: no new
+variables and no widenings of `"promote"`. `finish()` makes all of them
+visible in one version, and `abort()` leaves the table unchanged. When
+another writer commits first, `finish()` raises `CommitConflictError` and
+commits nothing. A commit between that check and the final commit is lost.
 
 ## Encoding rules
 
