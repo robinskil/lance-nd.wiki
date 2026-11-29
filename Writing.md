@@ -103,16 +103,20 @@ A group holds its rows in memory and writes them to its open fragment:
   (512 MiB). The memory is the Arrow memory of the held rows and the rows
   that Lance buffers for the open data files. The writer first writes the
   group with the most held rows. When no rows are held, it closes the
-  fragment that got its last row the longest time ago. One fragment always
-  stays open.
+  fragment with the most buffered bytes times the rows since its last row.
+  A busy fragment thus stays open, and a large idle one closes first. One
+  fragment always stays open.
 - at `finish`.
 
 A group merges its small held batches into one batch of about 1 MiB, and a
 write sends the held rows in merged chunks of up to 16 MiB. A fragment stays
 open between writes, so Lance keeps buffering each column and compresses
-full pages. Each open fragment gets at most `memory_limit / max_open_groups`
-as Lance buffer, but at least 256 KiB per column. A low limit thus gives
-smaller pages, not smaller fragments.
+full pages. All open fragments share `memory_limit`. A fragment can buffer
+up to `WriteOptions::write_buffer_bytes` (128 MiB), at most a quarter of
+the limit, but at least 64 KiB per leaf column. It counts only the rows
+that it got, so a busy fragment can use more of the limit than an idle one.
+Lance splits the buffer over the leaf columns, so a larger buffer gives
+larger pages.
 
 A fragment that gets new variables, attribute keys or struct children gets
 one new data file for the new columns of the rows that it writes, with

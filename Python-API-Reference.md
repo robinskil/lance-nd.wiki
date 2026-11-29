@@ -199,7 +199,10 @@ A group holds its datasets in memory, and writes them to its open fragment:
   fragment. The fragment is smaller on disk, as Lance compresses it.
 - when the memory of the writer passes `memory_limit` (512 MiB). The writer
   first writes the group with the most held datasets. When nothing is held,
-  it closes the fragment that got its last dataset the longest time ago.
+  it closes the fragment with the most buffered bytes times the datasets
+  since its last dataset. A busy fragment thus stays open. All open
+  fragments share the limit, and a busy fragment can use up to a quarter
+  of it.
 - at `finish()`.
 
 A fragment that gets new variables or new attribute keys gets one new data
