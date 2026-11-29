@@ -15,15 +15,25 @@ cleanup_old_versions(&table, Duration::from_secs(7 * 24 * 60 * 60)).await?;
   because a stats filter keeps rows that do not match. A filter on values
   must be exact, for example `array_has(sst.values, 5.0)`.
 - A delete marks rows in deletion files. It does not rewrite data files.
-- `compact` aims for fragments of 128 MiB on disk. It merges neighboring
-  fragments below half of the target, splits fragments above twice the
-  target, and writes again each fragment with at least 10% deleted rows.
-  Each run of these fragments becomes fragments of about the same size.
+- `compact` aims for fragments of 128 MiB on disk. It merges small
+  fragments, splits fragments above twice the target, and writes again
+  each fragment with at least 10% deleted rows, without them.
   `CompactOptions` changes these limits.
-- The plan estimates the size of a row from the size of its fragment on
-  disk, so the new sizes are not exact. A second `compact` evens them out.
-  A row is never split. lance-nd holds about one new fragment in memory at
-  a time. The row order stays.
+- A fragment is small when its live rows are below
+  `CompactOptions::small_fragment_bytes` (64 MiB) on disk. Deleted rows do
+  not count. Small fragments merge from anywhere in the table, by these
+  rules:
+  1. The small fragments with the same variables are one group.
+  2. A group joins the narrowest group that holds each of its variables.
+  3. Two groups that share a variable merge when they have at most
+     `CompactOptions::max_group_variables` (64) variables together.
+  A small fragment without a fragment to merge with stays as it is.
+- The plan reads only the manifest: the size on disk, the row counts and
+  the variables of each fragment. Each row counts as the mean row of its
+  fragment, so the new sizes are not exact. A row is never split.
+- Each group streams its rows to new fragments with one data file each, in
+  read steps of about 64 MiB on disk. Groups rewrite in parallel within
+  `CompactOptions::memory_limit` (4 GiB). The row order does not stay.
 - Each delete and compaction makes a new table version. The files of old
   versions stay on disk until `cleanup_old_versions` removes them. A reader
   that still uses a removed version fails, so keep a margin.

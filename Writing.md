@@ -70,19 +70,61 @@ A write that fails a check, for example a type change, is rejected, and the
 write makes the writer fail, and `finish` then commits nothing.
 
 An append `NdWriter` adds new variables and attribute keys to the table
-before it writes the first fragment with them, so readers can see new empty
+when it first writes them to a data file, so readers can see new empty
 columns before `finish`. `finish` then commits the new rows only. Lance
-merges this commit with concurrent appends, deletes and compactions.
+merges this commit with concurrent appends, deletes and compactions. See
+[Exclusive writers](#exclusive-writers) for one commit in all cases.
 
-`NdWriter` buffers rows and writes them as Lance fragments of about 128 MiB
-on disk, with up to 4 fragment writes at the same time. Lance compresses the
-data, so the writer learns the ratio of disk to memory bytes from the
-fragments it wrote. The first fragments use the size in memory, and the
-buffer holds at most 8 times the target in memory. A row is never split.
-Each commit writes the rest of the buffer as a smaller fragment, so use
-`compact` for exact sizes. `WriteOptions::target_fragment_bytes` and
-`WriteOptions::write_parallelism` change these limits. The writer must run
-on a Tokio runtime.
+The writer must run on a Tokio runtime.
+
+## Fragments and memory
+
+`NdWriter` puts each row in a group. A group is one open Lance fragment:
+
+1. A row joins the narrowest group that holds each of its variables.
+2. Else it joins the group that it shares the most variables with, when the
+   two have at most `WriteOptions::max_group_variables` (64) variables
+   together.
+3. Else it starts a new group.
+
+The global attributes and the stats columns do not count as variables. The
+writer keeps up to `WriteOptions::max_open_groups` (16) groups. Above it, it
+closes the group that got its last row the longest time ago, so a busy
+group keeps its fragment. The table thus does not keep the row order. Set
+`max_open_groups` to 1 to keep the row order.
+
+A group holds its rows in memory and writes them to its open fragment:
+
+- when its rows reach `WriteOptions::target_fragment_bytes` (128 MiB) in
+  memory. The fragment then closes, and the next rows of the group go to a
+  new fragment. Lance compresses the data, so the fragment is smaller on
+  disk. A row is never split.
+- when the memory of the writer passes `WriteOptions::memory_limit`
+  (512 MiB). The memory is the Arrow memory of the held rows and the rows
+  that Lance buffers for the open data files. The writer first writes the
+  group with the most held rows. When no rows are held, it closes the
+  fragment that got its last row the longest time ago. One fragment always
+  stays open.
+- at `finish`.
+
+A group merges its small held batches into one batch of about 1 MiB, and a
+write sends the held rows in merged chunks of up to 16 MiB. A fragment stays
+open between writes, so Lance keeps buffering each column and compresses
+full pages. Each open fragment gets at most `memory_limit / max_open_groups`
+as Lance buffer, but at least 256 KiB per column. A low limit thus gives
+smaller pages, not smaller fragments.
+
+A fragment that gets new variables, attribute keys or struct children gets
+one new data file for the new columns of the rows that it writes, with
+nulls for its earlier rows. Lance reads a struct with children in several
+data files as one struct. A fragment has at most 8 data files, and a
+`compact` writes each fragment again as one data file. Up to
+`WriteOptions::write_parallelism` (4) closed fragments complete at the same
+time.
+
+`write` reads its stream in input groups of up to 1,024 rows, about 4
+million values, or 64 runs of rows with other variables. A row that fails a
+check, for example a type change, rejects its whole input group.
 
 Scans and writes allocate many large buffers. On Windows, the system
 allocator makes them much slower. Set a faster global allocator in your
@@ -128,26 +170,31 @@ rows. Write the rows again. A widen that a concurrent write preempts starts
 again, up to 10 times. Under `Promote`, the writers call `widen`
 themselves. An `NdWriter` then first commits the rows that it wrote before.
 
-## Deferred promotion
+## Exclusive writers
 
-`WriteOptions::defer_promotion` keeps the commits of a promotion out of
-sight until `finish`. The writer commits the rows and the widen as
-detached Lance versions, which readers do not see. `finish` then makes the
-last detached version the table version in one Restore commit. So readers
-see all rows and the new type in the same version, and an abort leaves the
-table unchanged.
+`WriteOptions::exclusive` tells that no other writer changes the table until
+`finish`. The writer then commits new fields, rows and the widens of
+`Promote` as detached Lance versions, which readers do not see. `finish`
+makes the last detached version the table version in one Restore commit. So
+readers see all rows, new variables and new types in the same version, and
+an abort leaves the table unchanged.
 
-- The flag applies to an append and to an overwrite of a table that
-  exists. A writer for a new table widens as without the flag.
-- Without a promotion, the flag changes nothing.
-- At the first promotion, the writer logs a warning with `tracing`.
+| | Shared (default) | Exclusive |
+|---|---|---|
+| New variables | Committed when a data file first has them | Committed at `finish`, with the rows |
+| Versions of one append | 1, plus 1 per write with new variables | 1 |
+| Readers before `finish` | See new empty columns | See no change |
+| Another writer commits first | Both commit | `finish` fails and commits nothing |
+
+- The option applies to an append and to an overwrite of a table that
+  exists. A new table is always one commit.
 - After an abort, the detached versions and their files stay until a Lance
   cleanup removes them.
 
-Only one writer may write to the table while the flag is on. `finish`
-fails with `Error::CommitConflict` and commits nothing when another commit
-changed the table after the writer started. A Restore does not merge with
-other commits, so a commit between that check and the Restore is lost.
+`finish` fails with `Error::CommitConflict` and commits nothing when another
+commit changed the table after the writer started. A Restore does not merge
+with other commits, so a commit between that check and the Restore is
+lost.
 
 ## Column encoding
 
